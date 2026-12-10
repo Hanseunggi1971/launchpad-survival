@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Launchpad Survival — how many Solana launchpad tokens are still alive?</title>
+  <meta name="description" content="A live survival study of Solana launchpad tokens (pump.fun, LetsBonk, Bags, Meteora DBC and more): what share still have real liquidity 1, 3, 7, 14 and 30 days after launch. Powered by Coingecko API." />
+  <meta property="og:title" content="Launchpad Survival" />
+  <meta property="og:description" content="How many Solana launchpad tokens are still alive after 1–30 days? Live data, Powered by Coingecko API." />
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪦</text></svg>" />
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <header class="top">
+    <div class="brand"><span class="logo">🪦</span> Launchpad Survival</div>
+    <nav>
+      <a href="#curves">Curves</a>
+      <a href="#table">Launchpads</a>
+      <a href="#bag">Check my bag</a>
+      <a href="#method">Method</a>
+    </nav>
+  </header>
+
+  <main>
+    <section class="hero">
+      <p class="kicker">Live study · Solana launchpads</p>
+      <h1 id="headline">Counting the survivors…</h1>
+      <p class="sub" id="subline">Sampling tokens launched 1, 3, 7, 14 and 30 days ago and checking where each one stands today.</p>
+      <div class="controls">
+        <label>"Alive" means liquidity ≥
+          <select id="liq">
+            <option value="1000">$1k</option>
+            <option value="5000">$5k</option>
+            <option value="10000" selected>$10k</option>
+            <option value="50000">$50k</option>
+          </select>
+        </label>
+        <label>and 24h volume ≥
+          <select id="vol">
+            <option value="0">$0</option>
+            <option value="100">$100</option>
+            <option value="1000" selected>$1k</option>
+            <option value="10000">$10k</option>
+          </select>
+        </label>
+        <button id="share" class="btn ghost" type="button">Share this finding</button>
+      </div>
+      <p class="stamp" id="stamp"></p>
+    </section>
+
+    <section id="curves" class="card">
+      <div class="card-head">
+        <h2>Survival curve</h2>
+        <p>Share of sampled tokens still "alive" by days since launch.</p>
+      </div>
+      <div class="chart-wrap"><canvas id="chart" height="320"></canvas></div>
+      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+    </section>
+
+    <section id="table" class="card">
+      <div class="card-head">
+        <h2>Launchpad leaderboard</h2>
+        <p>Ranked by 7-day survival. <b>Graduated</b> = the token now trades on a pool outside the launchpad it was born on.</p>
+      </div>
+      <div class="table-wrap"><table id="board"></table></div>
+      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+    </section>
+
+    <section class="grid2">
+      <div class="card">
+        <div class="card-head">
+          <h2>Where the money went</h2>
+          <p>For the 7-day cohort: how today's liquidity is spread.</p>
+        </div>
+        <div id="buckets"></div>
+        <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+      </div>
+      <div class="card">
+        <div class="card-head">
+          <h2>30-day survivors</h2>
+          <p>The sampled tokens from a month ago with the most liquidity today.</p>
+        </div>
+        <ol id="survivors" class="survivors"></ol>
+        <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+      </div>
+    </section>
+
+    <section id="bag" class="card">
+      <div class="card-head">
+        <h2>Check my bag</h2>
+        <p>Connect a Solana wallet (read-only) or paste any address. For each launchpad token you hold, see how tokens like it have fared, plus its on-chain mint and freeze authority.</p>
+      </div>
+      <div class="bag-controls">
+        <button id="connect" class="btn" type="button">Connect Phantom</button>
+        <span class="or">or</span>
+        <input id="addr" placeholder="Paste a Solana wallet address" spellcheck="false" autocomplete="off" />
+        <button id="check" class="btn ghost" type="button">Check</button>
+      </div>
+      <p class="hint" id="bagStatus">Nothing is signed and nothing is sent. The page only reads public on-chain balances.</p>
+      <div id="bagOut"></div>
+      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a> · balances and mint data from Solana RPC</p>
+    </section>
+
+    <section id="method" class="card method">
+      <h2>How this is measured</h2>
+      <ol>
+        <li><b>Sample births.</b> For each launchpad and each cohort age (1, 3, 7, 14, 30 days), Coingecko's on-chain pool <i>megafilter</i> returns the launch pools created in that 24-hour window. The window is split into four 6-hour slices so the sample covers the whole day, not just its last minutes.</li>
+        <li><b>Check today.</b> Every sampled token is looked up with Coingecko's <i>tokens/multi</i> endpoint (with its top pools), so liquidity counts every pool the token trades in, including the pool it graduated to.</li>
+        <li><b>Decide "alive".</b> A token is alive if its total liquidity and 24h volume clear the thresholds you pick above. Everything is recomputed in your browser when you change them.</li>
+        <li><b>Refresh.</b> The dataset is rebuilt on the server at most every 3 hours and cached, so every visitor sees the same numbers.</li>
+      </ol>
+      <p class="caveat"><b>Caveats.</b> This is a sample (up to 80 tokens per launchpad per cohort), not a census, and small launchpads can have thin cohorts — the table shows <i>n</i> for every cell. Different cohorts are different tokens, so the curve compares "tokens launched N days ago", not one cohort followed over time. Nothing here is financial advice.</p>
+      <p class="attr"><a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a> · <a href="https://github.com/Hanseunggi1971/launchpad-survival" target="_blank" rel="noopener">Source on GitHub</a></p>
+    </section>
+  </main>
+
+  <footer>
+    Built for the Long Tail hackathon (Coingecko × Superteam). Not financial advice.
+    <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a>
+  </footer>
+
+  <div id="toast" class="toast" hidden></div>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.6/dist/chart.umd.min.js"></script>
+  <script type="module" src="app.js"></script>
+</body>
+</html>

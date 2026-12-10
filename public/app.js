@@ -1,0 +1,342 @@
+// Launchpad Survival — browser side.
+// The server (/api/study) returns raw sampled tokens; every number on the page is computed here,
+// so changing the "alive" thresholds re-runs the whole study instantly.
+
+const $ = (id) => document.getElementById(id);
+const COLORS = ['#ffd166', '#3ddc97', '#5ec8ff', '#ff7ab6', '#b892ff', '#ff9f5a', '#7ee0e0', '#c3e86b'];
+const API = '/api';
+const RPCS = ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'];
+const TOKEN_PROGRAMS = ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'];
+const SUFFIX = { pump: 'pump-fun', bonk: 'letsbonk-fun', BAGS: 'bags-fm', boop: 'boop-fun' };
+const COHORT_FOR_HEADLINE = 7;
+const MIN_N = 15; // cells with fewer tokens are shown but not ranked
+
+let study = null;
+let chart = null;
+let lpById = {};
+
+// ---------- formatting ----------
+const usd = (v) => {
+  if (v == null || Number.isNaN(v)) return '—';
+  const a = Math.abs(v);
+  if (a >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  if (a >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
+  if (a >= 1e3) return `$${(v / 1e3).toFixed(1)}k`;
+  return `$${v.toFixed(0)}`;
+};
+const pct = (x) => (x == null ? '—' : `${(x * 100).toFixed(x < 0.1 ? 1 : 0)}%`);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
+const short = (a) => `${a.slice(0, 4)}…${a.slice(-4)}`;
+function heat(x) {
+  if (x == null) return 'transparent';
+  const g = Math.min(1, x / 0.3); // 30%+ is fully green
+  return `rgba(${Math.round(255 - 194 * g)}, ${Math.round(93 + 127 * g)}, ${Math.round(93 + 58 * g)}, 0.22)`;
+}
+function toast(msg) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.hidden = false;
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => (t.hidden = true), 2600);
+}
+
+// ---------- thresholds (kept in the URL so a shared link shows the same view) ----------
+function readHash() {
+  const h = new URLSearchParams(location.hash.slice(1));
+  if (h.get('liq')) $('liq').value = h.get('liq');
+  if (h.get('vol')) $('vol').value = h.get('vol');
+}
+function writeHash() {
+  history.replaceState(null, '', `#liq=${$('liq').value}&vol=${$('vol').value}`);
+}
+const th = () => ({ liq: Number($('liq').value), vol: Number($('vol').value) });
+const isAlive = (r, t) => (r.liq ?? 0) >= t.liq && (r.vol ?? 0) >= t.vol;
+
+// ---------- the study ----------
+function compute(t) {
+  const cells = {}; // lp -> age -> {n, alive, grad}
+  const all = {}; // age -> {n, alive}
+  for (const lp of study.launchpads) cells[lp.id] = Object.fromEntries(study.ages.map((a) => [a, { n: 0, alive: 0, grad: 0 }]));
+  for (const a of study.ages) all[a] = { n: 0, alive: 0 };
+  for (const r of study.rows) {
+    const c = cells[r.lp]?.[r.age];
+    if (!c) continue;
+    c.n++;
+    all[r.age].n++;
+    if (r.grad) c.grad++;
+    if (isAlive(r, t)) { c.alive++; all[r.age].alive++; }
+  }
+  const rate = (c) => (c.n ? c.alive / c.n : null);
+  return { cells, all, rate };
+}
+
+function render() {
+  const t = th();
+  const { cells, all, rate } = compute(t);
+  const ages = study.ages;
+  const H = COHORT_FOR_HEADLINE;
+
+  // Headline
+  const overall = rate(all[H]);
+  const ranked = study.launchpads
+    .filter((lp) => cells[lp.id][H].n >= MIN_N)
+    .map((lp) => ({ lp, r: rate(cells[lp.id][H]), n: cells[lp.id][H].n }))
+    .sort((a, b) => b.r - a.r);
+  const best = ranked[0];
+  const worst = ranked[ranked.length - 1];
+  const dead = overall == null ? null : 1 - overall;
+  $('headline').innerHTML = overall == null
+    ? 'Not enough data yet.'
+    : `<span class="big">${pct(dead)}</span> of Solana launchpad tokens are dead a week after launch.`;
+  $('subline').innerHTML = overall == null ? '' :
+    `Of ${all[H].n.toLocaleString()} tokens sampled from launches ${H} days ago, only ${all[H].alive.toLocaleString()} still have ≥ ${usd(t.liq)} liquidity and ≥ ${usd(t.vol)} daily volume.` +
+    (best && worst && best !== worst
+      ? ` Best odds: <b>${esc(best.lp.name)}</b> (${pct(best.r)} alive). Worst: <b>${esc(worst.lp.name)}</b> (${pct(worst.r)}).`
+      : '');
+  $('stamp').textContent = `Dataset built ${new Date(study.generated_at).toLocaleString()} · ${study.rows.length.toLocaleString()} tokens across ${study.launchpads.length} launchpads`;
+
+  // Curve
+  const datasets = study.launchpads
+    .map((lp, i) => ({
+      label: lp.name,
+      data: ages.map((a) => (cells[lp.id][a].n >= 5 ? +(rate(cells[lp.id][a]) * 100).toFixed(1) : null)),
+      borderColor: COLORS[i % COLORS.length],
+      backgroundColor: COLORS[i % COLORS.length],
+      tension: 0.25,
+      spanGaps: true,
+      pointRadius: 4,
+    }))
+    .filter((d) => d.data.some((v) => v != null));
+  datasets.unshift({
+    label: 'All launchpads',
+    data: ages.map((a) => (all[a].n ? +(rate(all[a]) * 100).toFixed(1) : null)),
+    borderColor: '#ffffff',
+    backgroundColor: '#ffffff',
+    borderWidth: 3,
+    borderDash: [6, 4],
+    tension: 0.25,
+    pointRadius: 4,
+  });
+  if (window.Chart) {
+    const cfg = {
+      type: 'line',
+      data: { labels: ages.map((a) => `day ${a}`), datasets },
+      options: {
+        maintainAspectRatio: false,
+        interaction: { mode: 'index', intersect: false },
+        scales: {
+          y: { min: 0, ticks: { callback: (v) => `${v}%`, color: '#9aa1ab' }, grid: { color: '#23272f' }, title: { display: true, text: '% still alive', color: '#9aa1ab' } },
+          x: { ticks: { color: '#9aa1ab' }, grid: { color: '#1a1d23' }, title: { display: true, text: 'days since launch', color: '#9aa1ab' } },
+        },
+        plugins: {
+          legend: { labels: { color: '#e8eaed', boxWidth: 12 } },
+          tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${c.parsed.y ?? '—'}%` } },
+        },
+      },
+    };
+    if (chart) { chart.data = cfg.data; chart.update(); } else chart = new Chart($('chart'), cfg);
+  }
+
+  // Leaderboard
+  const order = [...study.launchpads].sort((a, b) => {
+    const ra = cells[a.id][H].n >= MIN_N ? rate(cells[a.id][H]) : -1;
+    const rb = cells[b.id][H].n >= MIN_N ? rate(cells[b.id][H]) : -1;
+    return rb - ra;
+  });
+  let html = `<thead><tr><th>Launchpad</th>${ages.map((a) => `<th>day ${a}</th>`).join('')}<th>Graduated</th><th>Tokens</th></tr></thead><tbody>`;
+  for (const lp of order) {
+    const row = cells[lp.id];
+    const n = ages.reduce((s, a) => s + row[a].n, 0);
+    if (!n) continue;
+    const g = ages.reduce((s, a) => s + row[a].grad, 0);
+    const i = study.launchpads.indexOf(lp);
+    html += `<tr><td><span class="swatch" style="background:${COLORS[i % COLORS.length]}"></span>${esc(lp.name)}</td>`;
+    for (const a of ages) {
+      const c = row[a];
+      const r = rate(c);
+      html += `<td>${c.n ? `<span class="pct" style="background:${heat(r)}">${pct(r)}</span><span class="n">n=${c.n}</span>` : '<span class="n">no data</span>'}</td>`;
+    }
+    html += `<td>${pct(g / n)}</td><td>${n.toLocaleString()}</td></tr>`;
+  }
+  const tot = ages.reduce((s, a) => s + all[a].n, 0);
+  html += `<tr><td><b>All launchpads</b></td>${ages.map((a) => `<td><b>${pct(rate(all[a]))}</b><span class="n">n=${all[a].n}</span></td>`).join('')}<td>${pct(study.rows.filter((r) => r.grad).length / (tot || 1))}</td><td>${tot.toLocaleString()}</td></tr></tbody>`;
+  $('board').innerHTML = html;
+
+  // Liquidity buckets for the 7-day cohort
+  const week = study.rows.filter((r) => r.age === H);
+  const B = [
+    ['under $100', (v) => v < 100, '#ff5d5d'],
+    ['$100 – $1k', (v) => v >= 100 && v < 1e3, '#ff9f5a'],
+    ['$1k – $10k', (v) => v >= 1e3 && v < 1e4, '#ffd166'],
+    ['$10k – $100k', (v) => v >= 1e4 && v < 1e5, '#8fd694'],
+    ['$100k +', (v) => v >= 1e5, '#3ddc97'],
+  ];
+  $('buckets').innerHTML = B.map(([label, f, col]) => {
+    const k = week.filter((r) => f(r.liq ?? 0)).length;
+    const p = week.length ? k / week.length : 0;
+    return `<div class="bucket"><span>${label}</span><div class="bar"><i style="width:${(p * 100).toFixed(1)}%;background:${col}"></i></div><b>${pct(p)}</b></div>`;
+  }).join('') + `<p class="hint">${week.length.toLocaleString()} tokens launched ${H} days ago. Liquidity summed over all of each token's pools.</p>`;
+
+  // 30-day survivors
+  const month = study.rows
+    .filter((r) => r.age === Math.max(...ages) && isAlive(r, t))
+    .sort((a, b) => (b.liq ?? 0) - (a.liq ?? 0))
+    .slice(0, 8);
+  $('survivors').innerHTML = month.length
+    ? month.map((r) => `<li><a href="https://www.geckoterminal.com/solana/pools/${esc(r.pool)}" target="_blank" rel="noopener"><b>${esc(r.sym ?? r.name ?? short(r.t))}</b></a> <span class="meta">· ${esc(lpById[r.lp]?.name ?? r.lp)} · liquidity ${usd(r.liq)} · 24h vol ${usd(r.vol)}${r.fdv ? ` · FDV ${usd(r.fdv)}` : ''}</span></li>`).join('')
+    : '<li class="meta">No sampled token from 30 days ago clears these thresholds.</li>';
+}
+
+// ---------- share ----------
+async function share() {
+  const t = th();
+  const { all, rate } = compute(t);
+  const r = rate(all[COHORT_FOR_HEADLINE]);
+  if (r == null) return;
+  const text = `${pct(1 - r)} of Solana launchpad tokens are dead ${COHORT_FOR_HEADLINE} days after launch (alive = ≥${usd(t.liq)} liquidity & ≥${usd(t.vol)} 24h volume). Live study, Powered by Coingecko API:`;
+  const url = location.href;
+  if (navigator.share) {
+    try { await navigator.share({ title: 'Launchpad Survival', text, url }); return; } catch { /* fall through */ }
+  }
+  try { await navigator.clipboard.writeText(`${text} ${url}`); toast('Copied — opening X to post'); } catch { /* ignore */ }
+  window.open(`https://x.com/intent/post?text=${encodeURIComponent(text)}&url=${encodeURIComponent(url)}`, '_blank', 'noopener');
+}
+
+// ---------- Check my bag (Solana) ----------
+async function rpc(method, params) {
+  let last;
+  for (const url of RPCS) {
+    try {
+      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
+      const j = await r.json();
+      if (j.error) throw new Error(j.error.message);
+      return j.result;
+    } catch (e) { last = e; }
+  }
+  throw last;
+}
+const isAddr = (s) => /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(s);
+
+async function connectWallet() {
+  const provider = window.phantom?.solana ?? (window.solana?.isPhantom ? window.solana : null);
+  if (!provider) {
+    if (/Android|iPhone|iPad/i.test(navigator.userAgent)) {
+      location.href = `https://phantom.app/ul/browse/${encodeURIComponent(location.href)}?ref=${encodeURIComponent(location.origin)}`;
+    } else {
+      toast('Phantom not found — paste an address instead');
+      window.open('https://phantom.com/download', '_blank', 'noopener');
+    }
+    return;
+  }
+  try {
+    const { publicKey } = await provider.connect();
+    $('addr').value = publicKey.toString();
+    $('connect').textContent = `Connected ${short(publicKey.toString())}`;
+    checkBag(publicKey.toString());
+  } catch { toast('Connection cancelled'); }
+}
+
+async function checkBag(owner) {
+  if (!isAddr(owner)) return toast('That does not look like a Solana address');
+  if (!study) return toast('The study is still loading');
+  const status = $('bagStatus');
+  const out = $('bagOut');
+  out.innerHTML = '';
+  status.textContent = 'Reading token balances from Solana…';
+  try {
+    const lists = await Promise.all(TOKEN_PROGRAMS.map((programId) =>
+      rpc('getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed', commitment: 'confirmed' }])));
+    const held = new Map();
+    for (const l of lists) for (const acc of l?.value ?? []) {
+      const info = acc.account.data.parsed.info;
+      const amt = Number(info.tokenAmount.uiAmount ?? 0);
+      if (amt > 0) held.set(info.mint, (held.get(info.mint) ?? 0) + amt);
+    }
+    if (!held.size) { status.textContent = 'This wallet holds no SPL tokens.'; return; }
+    const mints = [...held.keys()].slice(0, 90);
+    status.textContent = `Found ${held.size} tokens. Looking them up on Coingecko…`;
+
+    const batches = [];
+    for (let i = 0; i < mints.length; i += 30) batches.push(mints.slice(i, i + 30));
+    const [multi, accounts] = await Promise.all([
+      Promise.all(batches.map((b) => fetch(`${API}/v3/onchain/networks/solana/tokens/multi/${b.join(',')}?include=top_pools`).then((r) => (r.ok ? r.json() : null)).catch(() => null))),
+      Promise.all(batches.map((b) => rpc('getMultipleAccounts', [b, { encoding: 'jsonParsed' }]).catch(() => null))),
+    ]);
+    const auth = new Map();
+    accounts.forEach((res, bi) => (res?.value ?? []).forEach((acc, i) => {
+      const info = acc?.data?.parsed?.info;
+      if (info) auth.set(batches[bi][i], { mint: info.mintAuthority, freeze: info.freezeAuthority });
+    }));
+
+    const { cells, rate } = compute(th());
+    const rows = [];
+    for (const m of multi) {
+      const pools = new Map();
+      for (const inc of m?.included ?? []) if (inc.type === 'pool') pools.set(inc.id, inc);
+      for (const tk of m?.data ?? []) {
+        const a = tk.attributes;
+        const tp = (tk.relationships?.top_pools?.data ?? []).map((p) => pools.get(p.id)).filter(Boolean);
+        let launch = tp.find((p) => lpById[p.relationships?.dex?.data?.id]);
+        let lp = launch?.relationships.dex.data.id;
+        let how = 'launch pool';
+        if (!lp) {
+          const suf = Object.keys(SUFFIX).find((s) => a.address.endsWith(s));
+          if (suf) { lp = SUFFIX[suf]; how = 'mint suffix'; }
+        }
+        if (!lp) continue;
+        const born = launch?.attributes?.pool_created_at
+          ?? tp.map((p) => p.attributes?.pool_created_at).filter(Boolean).sort()[0];
+        const ageDays = born ? (Date.now() - Date.parse(born)) / 864e5 : null;
+        const cohort = ageDays == null ? null : study.ages.reduce((b, x) => (Math.abs(x - ageDays) < Math.abs(b - ageDays) ? x : b), study.ages[0]);
+        const cell = cohort ? cells[lp]?.[cohort] : null;
+        rows.push({
+          a, lp, how, ageDays, cohort, odds: cell && cell.n >= 5 ? rate(cell) : null, n: cell?.n ?? 0,
+          value: (Number(a.price_usd) || 0) * held.get(a.address),
+          auth: auth.get(a.address),
+          alive: isAlive({ liq: Number(a.total_reserve_in_usd), vol: Number(a.volume_usd?.h24) }, th()),
+        });
+      }
+    }
+    rows.sort((x, y) => y.value - x.value);
+    if (!rows.length) {
+      status.textContent = `None of the ${held.size} tokens in this wallet came from the tracked launchpads.`;
+      return;
+    }
+    status.textContent = `${rows.length} of ${held.size} tokens in this wallet came from a tracked launchpad.`;
+    out.innerHTML = `<div class="bag-row"><span class="head">Token</span><span class="head">Launchpad · age</span><span class="head">How tokens like it fared</span><span class="head">On-chain</span></div>` +
+      rows.map((r) => {
+        const au = r.auth;
+        const tags = au ? `${au.mint ? '<span class="tag bad">mint authority ON</span>' : '<span class="tag ok">mint revoked</span>'}${au.freeze ? '<span class="tag bad">freeze authority ON</span>' : '<span class="tag ok">no freeze</span>'}` : '<span class="tag">unknown</span>';
+        const odds = r.odds == null ? 'not enough data' : `${pct(r.odds)} of ${esc(lpById[r.lp].name)} tokens are alive around day ${r.cohort} (n=${r.n})`;
+        return `<div class="bag-row">
+          <span><b>${esc(r.a.symbol)}</b> <span class="n">${usd(r.value)}</span><br><span class="tag ${r.alive ? 'ok' : 'bad'}">${r.alive ? 'alive' : 'below thresholds'}</span></span>
+          <span>${esc(lpById[r.lp].name)}<br><span class="n">${r.ageDays == null ? 'age unknown' : `${r.ageDays.toFixed(1)} days old`} · by ${r.how}</span></span>
+          <span>${odds}</span>
+          <span>${tags}</span>
+        </div>`;
+      }).join('');
+  } catch (e) {
+    status.textContent = `Could not read this wallet (${e.message ?? e}). Try again in a moment.`;
+  }
+}
+
+// ---------- boot ----------
+async function boot() {
+  readHash();
+  for (const id of ['liq', 'vol']) $(id).addEventListener('change', () => { writeHash(); if (study) render(); });
+  $('share').addEventListener('click', share);
+  $('connect').addEventListener('click', connectWallet);
+  $('check').addEventListener('click', () => checkBag($('addr').value.trim()));
+  $('addr').addEventListener('keydown', (e) => e.key === 'Enter' && checkBag($('addr').value.trim()));
+  try {
+    const r = await fetch(`${API}/study`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    study = await r.json();
+    lpById = Object.fromEntries(study.launchpads.map((l) => [l.id, l]));
+    render();
+  } catch (e) {
+    $('headline').textContent = 'The study could not be loaded right now.';
+    $('subline').textContent = `Please refresh in a minute. (${e.message ?? e})`;
+  }
+}
+boot();
