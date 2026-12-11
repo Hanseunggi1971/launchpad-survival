@@ -103,6 +103,10 @@ function render() {
     (best && worst && best !== worst
       ? ` Best day-1 odds: <b>${esc(best.lp.name)}</b> (${pct(best.r)} alive). Worst: <b>${esc(worst.lp.name)}</b> (${pct(worst.r)}).`
       : '');
+  $('stamp').textContent = `Snapshot built ${new Date(study.generated_at).toLocaleString()} · ${study.rows.length.toLocaleString()} tokens across ${study.launchpads.length} launchpads`;
+  renderTracked(t);
+  renderAmnesia();
+
   // Curve
   const datasets = study.launchpads
     .map((lp, i) => ({
