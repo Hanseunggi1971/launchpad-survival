@@ -1,4 +1,18 @@
 {
-  "functions": { "api/study.js": { "maxDuration": 60 } },
-  "rewrites": [{ "source": "/api/v3/:path*", "destination": "/api/cg?path=:path*" }]
+  "functions": {
+    "api/study.js": {
+      "maxDuration": 60
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/api/v3/:path*",
+      "destination": "/api/cg?path=:path*"
+    }
+  ],
+  "git": {
+    "deploymentEnabled": {
+      "data": false
+    }
+  }
 }

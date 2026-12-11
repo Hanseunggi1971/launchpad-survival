@@ -5,14 +5,19 @@
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#ffd166', '#3ddc97', '#5ec8ff', '#ff7ab6', '#b892ff', '#ff9f5a', '#7ee0e0', '#c3e86b'];
 const API = '/api';
+const COHORT_URL = 'https://raw.githubusercontent.com/Hanseunggi1971/launchpad-survival/data/cohort.json';
 const RPCS = ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'];
 const TOKEN_PROGRAMS = ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'];
 const SUFFIX = { pump: 'pump-fun', bonk: 'letsbonk-fun', BAGS: 'bags-fm', boop: 'boop-fun' };
-const COHORT_FOR_HEADLINE = 7;
+const COHORT_FOR_HEADLINE = 1; // snapshot day 1: the most complete cohort
+const TRACK_HEADLINE_H = 24;
+const TRACK_MIN = 150;
 const MIN_N = 15; // cells with fewer tokens are shown but not ranked
 
 let study = null;
+let cohort = null;
 let chart = null;
+let headlineCache = null;
 let lpById = {};
 
 // ---------- formatting ----------
@@ -76,8 +81,12 @@ function render() {
   const ages = study.ages;
   const H = COHORT_FOR_HEADLINE;
 
-  // Headline
-  const overall = rate(all[H]);
+  // Headline: the tracked cohort when it is big enough, otherwise yesterday's launches.
+  const tr = trackStats(t);
+  const tH = tr?.all[TRACK_HEADLINE_H];
+  let overall, base, when;
+  if (tH && tH.n >= TRACK_MIN) { overall = tH.alive / tH.n; base = tH; when = `${TRACK_HEADLINE_H} hours`; }
+  else { overall = rate(all[H]); base = all[H]; when = `${H} day`; }
   const ranked = study.launchpads
     .filter((lp) => cells[lp.id][H].n >= MIN_N)
     .map((lp) => ({ lp, r: rate(cells[lp.id][H]), n: cells[lp.id][H].n }))
@@ -85,16 +94,15 @@ function render() {
   const best = ranked[0];
   const worst = ranked[ranked.length - 1];
   const dead = overall == null ? null : 1 - overall;
+  headlineCache = { dead, when };
   $('headline').innerHTML = overall == null
     ? 'Not enough data yet.'
-    : `<span class="big">${pct(dead)}</span> of Solana launchpad tokens are dead a week after launch.`;
+    : `<span class="big">${pct(dead)}</span> of Solana launchpad tokens are dead ${when} after launch.`;
   $('subline').innerHTML = overall == null ? '' :
-    `Of ${all[H].n.toLocaleString()} tokens sampled from launches ${H} days ago, only ${all[H].alive.toLocaleString()} still have ≥ ${usd(t.liq)} liquidity and ≥ ${usd(t.vol)} daily volume.` +
+    `Of ${base.n.toLocaleString()} sampled launches, only ${base.alive.toLocaleString()} still have ≥ ${usd(t.liq)} liquidity and ≥ ${usd(t.vol)} of trading in the last 24 hours.` +
     (best && worst && best !== worst
-      ? ` Best odds: <b>${esc(best.lp.name)}</b> (${pct(best.r)} alive). Worst: <b>${esc(worst.lp.name)}</b> (${pct(worst.r)}).`
+      ? ` Best day-1 odds: <b>${esc(best.lp.name)}</b> (${pct(best.r)} alive). Worst: <b>${esc(worst.lp.name)}</b> (${pct(worst.r)}).`
       : '');
-  $('stamp').textContent = `Dataset built ${new Date(study.generated_at).toLocaleString()} · ${study.rows.length.toLocaleString()} tokens across ${study.launchpads.length} launchpads`;
-
   // Curve
   const datasets = study.launchpads
     .map((lp, i) => ({
@@ -175,7 +183,7 @@ function render() {
     const k = week.filter((r) => f(r.liq ?? 0)).length;
     const p = week.length ? k / week.length : 0;
     return `<div class="bucket"><span>${label}</span><div class="bar"><i style="width:${(p * 100).toFixed(1)}%;background:${col}"></i></div><b>${pct(p)}</b></div>`;
-  }).join('') + `<p class="hint">${week.length.toLocaleString()} tokens launched ${H} days ago. Liquidity summed over all of each token's pools.</p>`;
+  }).join('') + `<p class="hint">${week.length.toLocaleString()} tokens launched ${H} day ago. Liquidity summed over all of each token's pools.</p>`;
 
   // 30-day survivors
   const month = study.rows
@@ -187,13 +195,78 @@ function render() {
     : '<li class="meta">No sampled token from 30 days ago clears these thresholds.</li>';
 }
 
+// ---------- tracked cohort ----------
+function trackStats(t) {
+  if (!cohort) return null;
+  const hs = cohort.milestones ?? [6, 24, 48, 72, 96, 120];
+  const cells = {};
+  const all = Object.fromEntries(hs.map((h) => [h, { n: 0, alive: 0, gone: 0 }]));
+  for (const r of Object.values(cohort.tokens)) {
+    for (const h of hs) {
+      const v = r.m?.[h];
+      if (v === undefined) continue;
+      const c = ((cells[r.lp] ??= {})[h] ??= { n: 0, alive: 0, gone: 0 });
+      c.n++; all[h].n++;
+      if (v === 0) { c.gone++; all[h].gone++; }
+      else if (v[0] >= t.liq && v[1] >= t.vol) { c.alive++; all[h].alive++; }
+    }
+  }
+  return { hs, cells, all };
+}
+
+function renderTracked(t) {
+  if (!cohort) { $('trackNote').textContent = 'The tracker log could not be loaded right now.'; return; }
+  const { hs, cells, all } = trackStats(t);
+  const total = Object.keys(cohort.tokens).length;
+  $('trackStart').textContent = new Date(cohort.started).toLocaleString();
+  const shown = hs.filter((h) => all[h].n > 0);
+  if (!shown.length) {
+    $('trackBoard').innerHTML = '';
+    $('trackNote').textContent = `${total} launches recorded so far; the first re-check happens when they turn 6 hours old.`;
+    return;
+  }
+  const lab = (h) => (h < 24 ? `${h}h` : `day ${h / 24}`);
+  let html = `<thead><tr><th>Launchpad</th>${shown.map((h) => `<th>${lab(h)}</th>`).join('')}</tr></thead><tbody>`;
+  for (const lp of study.launchpads) {
+    if (!cells[lp.id]) continue;
+    html += `<tr><td>${esc(lp.name)}</td>${shown.map((h) => {
+      const c = cells[lp.id][h];
+      if (!c) return '<td><span class="n">—</span></td>';
+      const r = c.alive / c.n;
+      return `<td><span class="pct" style="background:${heat(r)}">${pct(r)}</span><span class="n">n=${c.n}</span></td>`;
+    }).join('')}</tr>`;
+  }
+  html += `<tr><td><b>All launchpads</b></td>${shown.map((h) => `<td><b>${pct(all[h].alive / all[h].n)}</b><span class="n">n=${all[h].n}</span></td>`).join('')}</tr>`;
+  html += `<tr><td class="n">delisted by the index</td>${shown.map((h) => `<td class="n">${pct(all[h].gone / all[h].n)}</td>`).join('')}</tr></tbody>`;
+  $('trackBoard').innerHTML = html;
+  $('trackNote').textContent = `${total.toLocaleString()} launches tracked · last update ${new Date(cohort.updated).toLocaleString()}. Each cell counts the tokens that have reached that age so far.`;
+}
+
+// ---------- index amnesia ----------
+function renderAmnesia() {
+  const d = study.density;
+  if (!d) { $('amnesiaOut').innerHTML = ''; return; }
+  const ages = study.ages.filter((a) => a !== 1);
+  let html = `<div class="table-wrap"><table><thead><tr><th>Launchpad</th><th>day 1 (pools/hour listed)</th>${ages.map((a) => `<th>day ${a}</th>`).join('')}</tr></thead><tbody>`;
+  for (const lp of study.launchpads) {
+    const row = d[lp.id];
+    if (!row?.[1]) continue;
+    html += `<tr><td>${esc(lp.name)}</td><td>${row[1].toFixed(1)}</td>${ages.map((a) => {
+      const v = row[a];
+      if (v == null) return '<td><span class="n">—</span></td>';
+      const r = v / row[1];
+      return `<td><span class="pct" style="background:${heat(r)}">${pct(Math.min(1, r))}</span></td>`;
+    }).join('')}</tr>`;
+  }
+  html += '</tbody></table></div><p class="hint">Percent = pools per hour still listed for that cohort ÷ pools per hour for yesterday\'s launches. A small number means most launches from that day are no longer listed at all.</p>';
+  $('amnesiaOut').innerHTML = html;
+}
+
 // ---------- share ----------
 async function share() {
   const t = th();
-  const { all, rate } = compute(t);
-  const r = rate(all[COHORT_FOR_HEADLINE]);
-  if (r == null) return;
-  const text = `${pct(1 - r)} of Solana launchpad tokens are dead ${COHORT_FOR_HEADLINE} days after launch (alive = ≥${usd(t.liq)} liquidity & ≥${usd(t.vol)} 24h volume). Live study, Powered by Coingecko API:`;
+  if (!headlineCache?.dead && headlineCache?.dead !== 0) return;
+  const text = `${pct(headlineCache.dead)} of Solana launchpad tokens are dead ${headlineCache.when} after launch (alive = ≥${usd(t.liq)} liquidity & ≥${usd(t.vol)} 24h volume). Live study, Powered by Coingecko API:`;
   const url = location.href;
   if (navigator.share) {
     try { await navigator.share({ title: 'Launchpad Survival', text, url }); return; } catch { /* fall through */ }
@@ -329,9 +402,11 @@ async function boot() {
   $('check').addEventListener('click', () => checkBag($('addr').value.trim()));
   $('addr').addEventListener('keydown', (e) => e.key === 'Enter' && checkBag($('addr').value.trim()));
   try {
+    const cohortP = fetch(`${COHORT_URL}?t=${Math.floor(Date.now() / 3e5)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
     const r = await fetch(`${API}/study`);
     if (!r.ok) throw new Error(`HTTP ${r.status}`);
     study = await r.json();
+    cohort = await cohortP;
     lpById = Object.fromEntries(study.launchpads.map((l) => [l.id, l]));
     render();
   } catch (e) {
