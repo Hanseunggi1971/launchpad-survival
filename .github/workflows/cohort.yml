@@ -1,14 +1,19 @@
 name: Cohort tracker
+# GitHub's schedule can skip runs on new repositories, so each run keeps going for ~5.5 hours,
+# recording once an hour. A new scheduled run waits for the previous one (concurrency group).
 on:
   schedule:
-    - cron: '17 * * * *'
+    - cron: '17 */4 * * *'
   workflow_dispatch:
 permissions:
   contents: write
-concurrency: cohort
+concurrency:
+  group: cohort
+  cancel-in-progress: false
 jobs:
   track:
     runs-on: ubuntu-latest
+    timeout-minutes: 350
     steps:
       - uses: actions/checkout@v4
         with: { path: main }
@@ -16,12 +21,16 @@ jobs:
         with: { ref: data, path: data }
       - uses: actions/setup-node@v4
         with: { node-version: 22 }
-      - run: node main/scripts/cohort.mjs data/cohort.json
-      - name: Commit data
+      - name: Track hourly
         working-directory: data
         run: |
           git config user.name "cohort-bot"
           git config user.email "cohort-bot@users.noreply.github.com"
-          git add cohort.json
-          git diff --cached --quiet || git commit -m "cohort update $(date -u +%FT%TZ)"
-          git push
+          for i in 1 2 3 4 5 6; do
+            git pull -q --rebase origin data || true
+            node ../main/scripts/cohort.mjs cohort.json || true
+            git add cohort.json
+            git diff --cached --quiet || git commit -qm "cohort update $(date -u +%FT%TZ)"
+            git push -q origin HEAD:data || (git pull -q --rebase origin data && git push -q origin HEAD:data) || true
+            [ "$i" -lt 6 ] && sleep 3300
+          done

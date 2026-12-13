@@ -208,7 +208,7 @@ function trackStats(t) {
   for (const r of Object.values(cohort.tokens)) {
     for (const h of hs) {
       const v = r.m?.[h];
-      if (v === undefined) continue;
+      if (v === undefined || v === -1) continue;
       const c = ((cells[r.lp] ??= {})[h] ??= { n: 0, alive: 0, gone: 0 });
       c.n++; all[h].n++;
       if (v === 0) { c.gone++; all[h].gone++; }

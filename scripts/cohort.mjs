@@ -34,12 +34,16 @@ try {
   }
 } catch (e) { console.error('births failed:', e.message); }
 
-// 2) milestone checks
+// 2) milestone checks. A reading only counts for milestone h if it is taken close to h
+// (within max(6h, 25% of h)); a milestone that was missed is marked -1 and skipped in the stats.
 const due = new Map(); // token -> milestone
 for (const [t, r] of Object.entries(db.tokens)) {
   const age = (now - Date.parse(r.at)) / 36e5;
-  const m = MILESTONES.filter((h) => age >= h && r.m[h] === undefined).pop();
-  if (m !== undefined) due.set(t, m);
+  for (const h of MILESTONES) {
+    if (r.m[h] !== undefined || age < h) continue;
+    if (age <= h + Math.max(6, h * 0.25)) due.set(t, h);
+    else r.m[h] = -1;
+  }
 }
 const list = [...due.keys()];
 let checked = 0;
@@ -53,10 +57,8 @@ for (let i = 0; i < list.length; i += 30) {
     const a = seen.get(t);
     const rec = db.tokens[t];
     const m = due.get(t);
-    // Skipped milestones (e.g. the tracker was down) are filled with the same reading.
-    for (const h of MILESTONES) if (h <= m && rec.m[h] === undefined) {
-      rec.m[h] = a ? [Math.round(Number(a.total_reserve_in_usd) || 0), Math.round(Number(a.volume_usd?.h24) || 0)] : 0;
-    }
+    const age = Math.round((now - Date.parse(rec.at)) / 36e5);
+    rec.m[m] = a ? [Math.round(Number(a.total_reserve_in_usd) || 0), Math.round(Number(a.volume_usd?.h24) || 0), age] : 0;
     if (a?.symbol) rec.sym = a.symbol;
     checked++;
   }
