@@ -6,7 +6,7 @@ Live site: **https://launchpad-survival-bay.vercel.app**
 
 Built during the Long Tail hackathon (Coingecko × Superteam), Analytics, Data & Media track.
 
-Demo video: _(link added at submission)_
+Demo video (2:08): **https://youtu.be/SNpdfcCgKck**
 
 | Headline | Tracked cohort |
 | --- | --- |
