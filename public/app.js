@@ -401,7 +401,7 @@ async function checkBag(owner) {
       rows.map((r) => {
         const au = r.auth;
         const tags = au ? `${au.mint ? '<span class="tag bad">mint authority ON</span>' : '<span class="tag ok">mint revoked</span>'}${au.freeze ? '<span class="tag bad">freeze authority ON</span>' : '<span class="tag ok">no freeze</span>'}` : '<span class="tag">unknown</span>';
-        const odds = r.odds == null ? 'not enough data' : `${pct(r.odds)} of ${esc(lpById[r.lp].name)} tokens are alive around day ${r.cohort} (n=${r.n})`;
+        const odds = r.odds == null ? 'not enough data' : `${pct(r.odds)} of ${esc(lpById[r.lp].name)} tokens are alive ${r.ageDays > 45 ? 'at day 30 — this one beat those odds' : `around day ${r.cohort}`} (n=${r.n})`;
         return `<div class="bag-row">
           <span><b>${esc(r.a.symbol)}</b> <span class="n">${usd(r.value)}</span><br><span class="tag ${r.alive ? 'ok' : 'bad'}">${r.alive ? 'alive' : 'below thresholds'}</span></span>
           <span>${esc(lpById[r.lp].name)}<br><span class="n">${r.ageDays == null ? 'age unknown' : `${r.ageDays.toFixed(1)} days old`} · by ${r.how}</span></span>
