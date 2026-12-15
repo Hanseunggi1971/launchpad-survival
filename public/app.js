@@ -339,15 +339,15 @@ async function checkBag(owner) {
       const r = await fetch(`${API}/v3/onchain/wallets/${owner}/balances?networks=solana`);
       if (!r.ok) throw new Error('balances unavailable');
       const j = await r.json();
-      for (const b of j.data ?? []) {
-        const a = b.attributes ?? {};
-        const mint = a.token_address ?? a.address ?? b.relationships?.token?.data?.id?.replace(/^solana_/, '');
-        const amt = Number(a.balance ?? a.amount ?? 0);
-        if (mint && amt > 0) held.set(mint, amt);
+      for (const b of j.data?.attributes?.balances ?? []) {
+        const amt = Number(b.balance ?? 0);
+        if (b.network === 'solana' && isAddr(b.address ?? '') && amt > 0) held.set(b.address, amt);
       }
     }
     if (!held.size) { status.textContent = 'This wallet holds no SPL tokens.'; return; }
-    const mints = [...held.keys()].slice(0, 90);
+    // Big wallets: look at likely launchpad tokens (pump / bonk / BAGS / boop mints) first.
+    const likely = (m) => Object.keys(SUFFIX).some((x) => m.endsWith(x));
+    const mints = [...held.keys()].sort((a, b) => likely(b) - likely(a)).slice(0, 90);
     status.textContent = `Found ${held.size} tokens. Looking them up on Coingecko…`;
 
     const batches = [];
