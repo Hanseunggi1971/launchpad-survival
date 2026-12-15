@@ -99,11 +99,11 @@ function render() {
     ? 'Not enough data yet.'
     : `<span class="big">${pct(dead)}</span> of Solana launchpad tokens are dead ${when} after launch.`;
   $('subline').innerHTML = overall == null ? '' :
-    `Of ${base.n.toLocaleString()} sampled launches, only ${base.alive.toLocaleString()} still have ≥ ${usd(t.liq)} liquidity and ≥ ${usd(t.vol)} of trading in the last 24 hours.` +
+    `Of ${base.n.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} sampled launches, only ${base.alive.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} still have ≥ ${usd(t.liq)} liquidity and ≥ ${usd(t.vol)} of trading in the last 24 hours.` +
     (best && worst && best !== worst
       ? ` Best day-1 odds: <b>${esc(best.lp.name)}</b> (${pct(best.r)} alive). Worst: <b>${esc(worst.lp.name)}</b> (${pct(worst.r)}).`
       : '');
-  $('stamp').textContent = `Snapshot built ${new Date(study.generated_at).toLocaleString()} · ${study.rows.length.toLocaleString()} tokens across ${study.launchpads.length} launchpads`;
+  $('stamp').textContent = `Snapshot built ${new Date(study.generated_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} · ${study.rows.length.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} tokens across ${study.launchpads.length} launchpads`;
   renderTracked(t);
   renderAmnesia();
 
@@ -168,10 +168,10 @@ function render() {
       const r = rate(c);
       html += `<td>${c.n ? `<span class="pct" style="background:${heat(r)}">${pct(r)}</span><span class="n">n=${c.n}</span>` : '<span class="n">no data</span>'}</td>`;
     }
-    html += `<td>${pct(g / n)}</td><td>${n.toLocaleString()}</td></tr>`;
+    html += `<td>${pct(g / n)}</td><td>${n.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>`;
   }
   const tot = ages.reduce((s, a) => s + all[a].n, 0);
-  html += `<tr><td><b>All launchpads</b></td>${ages.map((a) => `<td><b>${pct(rate(all[a]))}</b><span class="n">n=${all[a].n}</span></td>`).join('')}<td>${pct(study.rows.filter((r) => r.grad).length / (tot || 1))}</td><td>${tot.toLocaleString()}</td></tr></tbody>`;
+  html += `<tr><td><b>All launchpads</b></td>${ages.map((a) => `<td><b>${pct(rate(all[a]))}</b><span class="n">n=${all[a].n}</span></td>`).join('')}<td>${pct(study.rows.filter((r) => r.grad).length / (tot || 1))}</td><td>${tot.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr></tbody>`;
   $('board').innerHTML = html;
 
   // Liquidity buckets for the 7-day cohort
@@ -187,7 +187,7 @@ function render() {
     const k = week.filter((r) => f(r.liq ?? 0)).length;
     const p = week.length ? k / week.length : 0;
     return `<div class="bucket"><span>${label}</span><div class="bar"><i style="width:${(p * 100).toFixed(1)}%;background:${col}"></i></div><b>${pct(p)}</b></div>`;
-  }).join('') + `<p class="hint">${week.length.toLocaleString()} tokens launched ${H} day ago. Liquidity summed over all of each token's pools.</p>`;
+  }).join('') + `<p class="hint">${week.length.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} tokens launched ${H} day ago. Liquidity summed over all of each token's pools.</p>`;
 
   // 30-day survivors
   const month = study.rows
@@ -222,7 +222,7 @@ function renderTracked(t) {
   if (!cohort) { $('trackNote').textContent = 'The tracker log could not be loaded right now.'; return; }
   const { hs, cells, all } = trackStats(t);
   const total = Object.keys(cohort.tokens).length;
-  $('trackStart').textContent = new Date(cohort.started).toLocaleString();
+  $('trackStart').textContent = new Date(cohort.started).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' });
   const shown = hs.filter((h) => all[h].n > 0);
   if (!shown.length) {
     $('trackBoard').innerHTML = '';
@@ -243,7 +243,7 @@ function renderTracked(t) {
   html += `<tr><td><b>All launchpads</b></td>${shown.map((h) => `<td><b>${pct(all[h].alive / all[h].n)}</b><span class="n">n=${all[h].n}</span></td>`).join('')}</tr>`;
   html += `<tr><td class="n">delisted by the index</td>${shown.map((h) => `<td class="n">${pct(all[h].gone / all[h].n)}</td>`).join('')}</tr></tbody>`;
   $('trackBoard').innerHTML = html;
-  $('trackNote').textContent = `${total.toLocaleString()} launches tracked · last update ${new Date(cohort.updated).toLocaleString()}. Each cell counts the tokens that have reached that age so far.`;
+  $('trackNote').textContent = `${total.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} launches tracked · last update ${new Date(cohort.updated).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}. Each cell counts the tokens that have reached that age so far.`;
 }
 
 // ---------- index amnesia ----------
