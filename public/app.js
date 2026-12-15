@@ -281,12 +281,16 @@ async function share() {
 
 // ---------- Check my bag (Solana) ----------
 async function rpc(method, params) {
+  // Through our server relay first (public RPCs block these calls from browsers), then direct.
+  const tries = [
+    () => fetch(`${API}/rpc`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ method, params }) }),
+    ...RPCS.map((url) => () => fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) })),
+  ];
   let last;
-  for (const url of RPCS) {
+  for (const go of tries) {
     try {
-      const r = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }) });
-      const j = await r.json();
-      if (j.error) throw new Error(j.error.message);
+      const j = await (await go()).json();
+      if (j.error) throw new Error(j.error.message ?? j.error);
       return j.result;
     } catch (e) { last = e; }
   }
@@ -321,13 +325,26 @@ async function checkBag(owner) {
   out.innerHTML = '';
   status.textContent = 'Reading token balances from Solana…';
   try {
-    const lists = await Promise.all(TOKEN_PROGRAMS.map((programId) =>
-      rpc('getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed', commitment: 'confirmed' }])));
     const held = new Map();
-    for (const l of lists) for (const acc of l?.value ?? []) {
-      const info = acc.account.data.parsed.info;
-      const amt = Number(info.tokenAmount.uiAmount ?? 0);
-      if (amt > 0) held.set(info.mint, (held.get(info.mint) ?? 0) + amt);
+    try {
+      const lists = await Promise.all(TOKEN_PROGRAMS.map((programId) =>
+        rpc('getTokenAccountsByOwner', [owner, { programId }, { encoding: 'jsonParsed', commitment: 'confirmed' }])));
+      for (const l of lists) for (const acc of l?.value ?? []) {
+        const info = acc.account.data.parsed.info;
+        const amt = Number(info.tokenAmount.uiAmount ?? 0);
+        if (amt > 0) held.set(info.mint, (held.get(info.mint) ?? 0) + amt);
+      }
+    } catch {
+      // Fallback: Coingecko's on-chain wallet balances.
+      const r = await fetch(`${API}/v3/onchain/wallets/${owner}/balances?networks=solana`);
+      if (!r.ok) throw new Error('balances unavailable');
+      const j = await r.json();
+      for (const b of j.data ?? []) {
+        const a = b.attributes ?? {};
+        const mint = a.token_address ?? a.address ?? b.relationships?.token?.data?.id?.replace(/^solana_/, '');
+        const amt = Number(a.balance ?? a.amount ?? 0);
+        if (mint && amt > 0) held.set(mint, amt);
+      }
     }
     if (!held.size) { status.textContent = 'This wallet holds no SPL tokens.'; return; }
     const mints = [...held.keys()].slice(0, 90);

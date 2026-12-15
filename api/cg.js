@@ -6,8 +6,9 @@ const B58 = '[1-9A-HJ-NP-Za-km-z]';
 const ALLOWED = [
   new RegExp(`^onchain/networks/solana/tokens/multi/${B58}{32,44}(,${B58}{32,44}){0,29}$`),
   new RegExp(`^onchain/networks/solana/tokens/${B58}{32,44}/info$`),
+  new RegExp(`^onchain/wallets/${B58}{32,44}/balances$`),
 ];
-const ALLOWED_PARAMS = new Set(['include']);
+const ALLOWED_PARAMS = new Set(['include', 'networks']);
 
 export default async function handler(req, res) {
   if (req.method !== 'GET') return res.status(405).json({ error: 'GET only' });
