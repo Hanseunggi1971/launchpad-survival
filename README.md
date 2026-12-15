@@ -6,6 +6,14 @@ Live site: **https://launchpad-survival-bay.vercel.app**
 
 Built during the Long Tail hackathon (Coingecko × Superteam), Analytics, Data & Media track.
 
+Demo video: _(link added at submission)_
+
+| Headline | Tracked cohort |
+| --- | --- |
+| ![Headline](docs/hero.jpg) | ![Tracked cohort](docs/tracked-cohort.jpg) |
+| **Index amnesia** | **Check my bag** |
+| ![Index amnesia](docs/index-amnesia.jpg) | ![Check my bag](docs/check-my-bag.jpg) |
+
 ## The problem
 
 Every day, tens of thousands of tokens launch on Solana launchpads (pump.fun, LetsBonk, Bags, Meteora DBC, Raydium LaunchLab and more). Everyone "knows" most of them die, but nobody shows by how much, how fast, or on which launchpad. The usual dashboards also have a hidden flaw: dead launches quietly drop out of on-chain indexes, so any chart built from "what is listed today" makes old launches look healthier than they were.
@@ -26,17 +34,18 @@ All calls go to the Coingecko on-chain (GeckoTerminal) API with a paid key that 
 | Endpoint | Used for |
 | --- | --- |
 | `GET /onchain/pools/megafilter` (`networks=solana`, `dexes=<launchpad>`, `pool_created_hour_min/max`, `sort=pool_created_at_desc`) | Sampling launches by launchpad and age, measuring listing density (index amnesia), and finding the newest launches for the tracker |
+| `GET /onchain/wallets/{address}/balances?networks=solana` | Fallback for wallet holdings in "Check my bag" |
 | `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Where each token stands today across all of its pools: total liquidity, 24h volume, FDV, and which DEXes it trades on (graduation) |
 
 - `api/study.js` builds the snapshot. It makes about 220 calls, takes about 5 seconds, and is cached on Vercel's CDN for 3 hours, so every visitor shares one computation.
 - `api/births.js` returns the newest launches for the tracker. It is cached for 15 minutes.
-- `api/cg.js` is a read-only proxy allowing only the token lookups the page needs.
+- `api/cg.js` is a read-only proxy allowing only the token and wallet-balance lookups the page needs.
 
 ## How Solana is used
 
 - The data itself is Solana on-chain data: launch pools on eight Solana launchpads, their liquidity, trades and graduation to other Solana DEXes.
 - **Wallet.** "Check my bag" connects to Phantom (read-only, nothing is signed) or takes any address. On mobile without Phantom it opens the page inside Phantom's browser.
-- **Solana RPC.** `getTokenAccountsByOwner` (SPL Token and Token-2022) reads holdings, and `getMultipleAccounts` reads each mint's mint authority and freeze authority directly from chain.
+- **Solana RPC.** `getTokenAccountsByOwner` (SPL Token and Token-2022) reads holdings, and `getMultipleAccounts` reads each mint's mint authority and freeze authority directly from chain. Public RPCs refuse these calls from browsers, so `api/rpc.js` relays just those two read methods. If RPC is unavailable, holdings fall back to Coingecko's on-chain wallet balances endpoint.
 
 ## Run it yourself
 
@@ -58,7 +67,8 @@ Project layout:
 public/            static site (index.html, app.js, style.css), Chart.js from jsDelivr
 api/study.js       snapshot study (server, cached)
 api/births.js      newest launches for the tracker
-api/cg.js          read-only proxy for the wallet check
+api/cg.js          read-only Coingecko proxy for the wallet check
+api/rpc.js         read-only Solana RPC relay (two methods)
 lib/               Coingecko client and study logic
 scripts/cohort.mjs hourly tracker, run by .github/workflows/cohort.yml
 ```
