@@ -5,9 +5,9 @@
   <meta name="google" content="notranslate" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <title>Launchpad Survival — how many Solana launchpad tokens are still alive?</title>
-  <meta name="description" content="A live survival study of Solana launchpad tokens (pump.fun, LetsBonk, Bags, Meteora DBC and more): what share still have real liquidity 1, 3, 7, 14 and 30 days after launch. Powered by Coingecko API." />
+  <meta name="description" content="A live survival study of Solana launchpad tokens (pump.fun, LetsBonk, Bags, Meteora DBC and more): what share still have real liquidity 1, 3, 7, 14 and 30 days after launch. Powered by GeckoTerminal." />
   <meta property="og:title" content="Launchpad Survival" />
-  <meta property="og:description" content="How many Solana launchpad tokens are still alive after 1–30 days? Live data, Powered by Coingecko API." />
+  <meta property="og:description" content="How many Solana launchpad tokens are still alive after 1–30 days? Live data, Powered by GeckoTerminal." />
   <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>🪦</text></svg>" />
   <link rel="stylesheet" href="style.css" />
 </head>
@@ -28,7 +28,7 @@
     <section class="hero">
       <p class="kicker">Live study · Solana launchpads</p>
       <h1 id="headline">Counting the survivors…</h1>
-      <p class="sub" id="subline">Sampling tokens launched 1, 3, 7, 14 and 30 days ago and checking where each one stands today.</p>
+      <p class="sub" id="subline">Following brand-new launches for 30 days and checking which ones are still alive.</p>
       <div class="controls">
         <label>"Alive" means liquidity ≥
           <select id="liq">
@@ -56,20 +56,20 @@
     <section id="tracked" class="card">
       <div class="card-head">
         <h2>Tracked cohort: the first days of life</h2>
-        <p>Every hour since <span id="trackStart">—</span>, a sample of brand-new launches from each launchpad is recorded, then re-checked at 6h, 24h, 48h, 72h, 96h and 120h. Tokens that disappear count as dead, so nothing is quietly dropped. This is the unbiased view.</p>
+        <p>Every hour since <span id="trackStart">—</span>, a sample of brand-new launches from each launchpad is recorded, then re-checked at 6h, then on days 1 to 5, 7, 14 and 30. Tokens that disappear count as dead, so nothing is quietly dropped. This is the unbiased view.</p>
       </div>
       <div class="table-wrap"><table id="trackBoard"></table></div>
       <p class="hint" id="trackNote"></p>
-      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a> · tracker log: <a href="https://github.com/Hanseunggi1971/launchpad-survival/commits/data" target="_blank" rel="noopener">data branch</a></p>
+      <p class="attr">Data: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a> · tracker log: <a href="https://github.com/Hanseunggi1971/launchpad-survival/commits/data" target="_blank" rel="noopener">data branch</a></p>
     </section>
 
     <section id="curves" class="card">
       <div class="card-head">
-        <h2>Snapshot: launches from 1 to 30 days ago</h2>
-        <p>Share of sampled tokens still "alive", by days since launch. Older cohorts only include tokens the index still lists, so they flatter the survivors (see <a href="#amnesia">Index amnesia</a>). Day 1 is the most complete.</p>
+        <h2>Snapshot: 1 to 30 days after launch</h2>
+        <p>Share of tracked tokens still "alive" at each age, using readings from the last 7 days. Day 30 starts filling once the tracker has followed launches for 30 days (January 10, 2027).</p>
       </div>
       <div class="chart-wrap"><canvas id="chart" height="320"></canvas></div>
-      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+      <p class="attr">Data: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a></p>
     </section>
 
     <section id="table" class="card">
@@ -78,34 +78,34 @@
         <p>Snapshot, ranked by day-1 survival. <b>Graduated</b> = the token now trades on a pool outside the launchpad it was born on.</p>
       </div>
       <div class="table-wrap"><table id="board"></table></div>
-      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+      <p class="attr">Data: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a></p>
     </section>
 
     <section id="amnesia" class="card">
       <div class="card-head">
         <h2>Index amnesia</h2>
-        <p>How many launch pools per hour the on-chain index still lists for each cohort, compared with yesterday's launches. When a dead token is dropped from the index, it also drops out of every dashboard built on it.</p>
+        <p>How many launch pools per hour CoinGecko's on-chain index still listed for each cohort, compared with the previous day's launches. A dead token dropped from the index also drops out of every dashboard built on it. This is a closed measurement from December 2026: it needed a paid data filter, so it is shown as last measured.</p>
       </div>
       <div id="amnesiaOut"></div>
-      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by CoinGecko API</a></p>
     </section>
 
     <section class="grid2">
       <div class="card">
         <div class="card-head">
           <h2>Where the money went</h2>
-          <p>Yesterday's launches: how their liquidity is spread today.</p>
+          <p>How liquidity is spread one day after launch.</p>
         </div>
         <div id="buckets"></div>
-        <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+        <p class="attr">Data: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a></p>
       </div>
       <div class="card">
         <div class="card-head">
           <h2>30-day survivors</h2>
-          <p>The sampled tokens from a month ago with the most liquidity today.</p>
+          <p>The tracked tokens with the most liquidity 30 days after launch.</p>
         </div>
         <ol id="survivors" class="survivors"></ol>
-        <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a></p>
+        <p class="attr">Data: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a></p>
       </div>
     </section>
 
@@ -122,27 +122,25 @@
       </div>
       <p class="hint" id="bagStatus">Nothing is signed and nothing is sent. The page only reads public on-chain balances.</p>
       <div id="bagOut"></div>
-      <p class="attr">Data: <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a> · balances and mint data from Solana RPC</p>
+      <p class="attr">Data: <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a> · balances and mint data from Solana RPC</p>
     </section>
 
     <section id="method" class="card method">
       <h2>How this is measured</h2>
       <ol>
-        <li><b>Track forward.</b> Every hour a GitHub Action asks the site for launches made 1–2 hours earlier (up to 20 per launchpad) and stores them in this repository's <code>data</code> branch. At each milestone age it re-reads every tracked token through Coingecko's <i>tokens/multi</i>. A token Coingecko no longer returns is recorded as delisted, which counts as dead.</li>
-        <li><b>Sample births (snapshot).</b> For each launchpad and each cohort age (1, 3, 7, 14, 30 days), Coingecko's on-chain pool <i>megafilter</i> returns the launch pools created in that 24-hour window. The window is split into four 6-hour slices so the sample covers the whole day, not just its last minutes.</li>
-        <li><b>Check today.</b> Every sampled token is looked up with Coingecko's <i>tokens/multi</i> endpoint (with its top pools), so liquidity counts every pool the token trades in, including the pool it graduated to.</li>
+        <li><b>Record births.</b> Several times an hour a GitHub Action reads the newest Solana pools from GeckoTerminal's public API and keeps the ones created on a tracked launchpad. Up to 20 per launchpad per hour, spread over everything it saw, go into this repository's <code>data</code> branch.</li>
+        <li><b>Track forward.</b> At 6 hours and on days 1 to 5, 7, 14 and 30 it re-reads each tracked token through GeckoTerminal's <i>tokens/multi</i> endpoint, so liquidity counts every pool the token trades in, including the pool it graduated to. A token the index no longer returns is recorded as delisted, which counts as dead.</li>
         <li><b>Decide "alive".</b> A token is alive if its total liquidity and 24h volume clear the thresholds you pick above. Everything is recomputed in your browser when you change them.</li>
-        <li><b>Measure index amnesia.</b> For each cohort the snapshot also records how densely launch pools are still listed (pools per hour of launch time). Comparing a 30-day-old cohort with yesterday's shows how many launches the index has forgotten.</li>
-        <li><b>Refresh.</b> The dataset is rebuilt on the server at most every 3 hours and cached, so every visitor sees the same numbers.</li>
+        <li><b>Refresh.</b> The log is updated about once an hour, and every visitor sees the same numbers.</li>
       </ol>
-      <p class="caveat"><b>Caveats.</b> The snapshot is a sample (up to 80 tokens per launchpad per cohort), not a census, and small launchpads can have thin cohorts — the table shows <i>n</i> for every cell. Different cohorts are different tokens, so the curve compares "tokens launched N days ago", not one cohort followed over time. Nothing here is financial advice.</p>
-      <p class="attr"><a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a> · <a href="https://github.com/Hanseunggi1971/launchpad-survival" target="_blank" rel="noopener">Source on GitHub</a></p>
+      <p class="caveat"><b>Caveats.</b> This is a sample, not a census. The tracker sees only part of each hour, so small launchpads can have few tokens; the table shows <i>n</i> for every cell. Until the end of December 2026 launches were picked 1–2 hours after birth with CoinGecko's paid pool filter; since then they are picked within minutes of birth, so the two periods are not perfectly comparable. Nothing here is financial advice.</p>
+      <p class="attr"><a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a> · <a href="https://github.com/Hanseunggi1971/launchpad-survival" target="_blank" rel="noopener">Source on GitHub</a></p>
     </section>
   </main>
 
   <footer>
     Built for the Long Tail hackathon (Coingecko × Superteam). Not financial advice.
-    <a href="https://www.coingecko.com/en/api/" target="_blank" rel="noopener">Powered by Coingecko API</a>
+    <a href="https://www.geckoterminal.com/" target="_blank" rel="noopener">Powered by GeckoTerminal</a>
   </footer>
 
   <div id="toast" class="toast" hidden></div>

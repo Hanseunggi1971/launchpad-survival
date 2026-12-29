@@ -1,10 +1,11 @@
 // Launchpad Survival — browser side.
-// The server (/api/study) returns raw sampled tokens; every number on the page is computed here,
-// so changing the "alive" thresholds re-runs the whole study instantly.
+// The hourly tracker (scripts/cohort.mjs) writes cohort.json; every number on the page is computed
+// here from it, so changing the "alive" thresholds re-runs the whole study instantly.
 
 const $ = (id) => document.getElementById(id);
 const COLORS = ['#ffd166', '#3ddc97', '#5ec8ff', '#ff7ab6', '#b892ff', '#ff9f5a', '#7ee0e0', '#c3e86b'];
 const API = '/api';
+const GT = 'https://api.geckoterminal.com/api/v2'; // keyless, called from the visitor's browser
 const COHORT_URL = 'https://raw.githubusercontent.com/Hanseunggi1971/launchpad-survival/data/cohort.json';
 const RPCS = ['https://solana-rpc.publicnode.com', 'https://api.mainnet-beta.solana.com'];
 const TOKEN_PROGRAMS = ['TokenkegQfeZyiNwAJbNbGKPFXCWuBvf9Ss623VQ5DA', 'TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb'];
@@ -14,7 +15,21 @@ const TRACK_HEADLINE_H = 24;
 const TRACK_MIN = 150;
 const MIN_N = 15; // cells with fewer tokens are shown but not ranked
 
+const LAUNCHPADS = [
+  { id: 'pump-fun', name: 'pump.fun' },
+  { id: 'letsbonk-fun', name: 'LetsBonk.fun' },
+  { id: 'raydium-launchlab', name: 'Raydium LaunchLab' },
+  { id: 'meteora-dbc', name: 'Meteora DBC' },
+  { id: 'bags-fm', name: 'Bags' },
+  { id: 'boop-fun', name: 'boop.fun' },
+  { id: 'moonit', name: 'Moonit' },
+  { id: 'heaven', name: 'Heaven' },
+];
+const AGES = [1, 3, 7, 14, 30];
+const SNAPSHOT_DAYS = 7; // the snapshot uses readings from the last 7 days
+
 let study = null;
+let archive = null;
 let cohort = null;
 let chart = null;
 let headlineCache = null;
@@ -58,17 +73,32 @@ const th = () => ({ liq: Number($('liq').value), vol: Number($('vol').value) });
 const isAlive = (r, t) => (r.liq ?? 0) >= t.liq && (r.vol ?? 0) >= t.vol;
 
 // ---------- the study ----------
+// Snapshot rows: for each age, the tracked tokens that reached it in the last SNAPSHOT_DAYS days.
+function buildStudy(c) {
+  const at = Date.parse(c.updated);
+  const rows = [];
+  for (const [t, r] of Object.entries(c.tokens)) {
+    const days = (at - Date.parse(r.at)) / 864e5;
+    for (const age of AGES) {
+      const v = r.m?.[age * 24];
+      if (v === undefined || v === -1 || days - age > SNAPSHOT_DAYS) continue;
+      rows.push({ t, lp: r.lp, age, name: r.name, sym: r.sym, liq: v ? v[0] : 0, vol: v ? v[1] : 0, grad: v ? v[3] : undefined });
+    }
+  }
+  return { generated_at: c.updated, launchpads: LAUNCHPADS, ages: AGES, rows };
+}
+
 function compute(t) {
   const cells = {}; // lp -> age -> {n, alive, grad}
   const all = {}; // age -> {n, alive}
-  for (const lp of study.launchpads) cells[lp.id] = Object.fromEntries(study.ages.map((a) => [a, { n: 0, alive: 0, grad: 0 }]));
+  for (const lp of study.launchpads) cells[lp.id] = Object.fromEntries(study.ages.map((a) => [a, { n: 0, alive: 0, grad: 0, gradN: 0 }]));
   for (const a of study.ages) all[a] = { n: 0, alive: 0 };
   for (const r of study.rows) {
     const c = cells[r.lp]?.[r.age];
     if (!c) continue;
     c.n++;
     all[r.age].n++;
-    if (r.grad) c.grad++;
+    if (r.grad !== undefined) { c.gradN++; c.grad += r.grad; } // readings before the switch have no graduation flag
     if (isAlive(r, t)) { c.alive++; all[r.age].alive++; }
   }
   const rate = (c) => (c.n ? c.alive / c.n : null);
@@ -103,7 +133,7 @@ function render() {
     (best && worst && best !== worst
       ? ` Best day-1 odds: <b>${esc(best.lp.name)}</b> (${pct(best.r)} alive). Worst: <b>${esc(worst.lp.name)}</b> (${pct(worst.r)}).`
       : '');
-  $('stamp').textContent = `Snapshot built ${new Date(study.generated_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} · ${study.rows.length.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} tokens across ${study.launchpads.length} launchpads`;
+  $('stamp').textContent = `Last update ${new Date(study.generated_at).toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} · ${study.rows.length.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} readings from the last ${SNAPSHOT_DAYS} days`;
   renderTracked(t);
   renderAmnesia();
 
@@ -161,6 +191,7 @@ function render() {
     const n = ages.reduce((s, a) => s + row[a].n, 0);
     if (!n) continue;
     const g = ages.reduce((s, a) => s + row[a].grad, 0);
+    const gn = ages.reduce((s, a) => s + row[a].gradN, 0);
     const i = study.launchpads.indexOf(lp);
     html += `<tr><td><span class="swatch" style="background:${COLORS[i % COLORS.length]}"></span>${esc(lp.name)}</td>`;
     for (const a of ages) {
@@ -168,10 +199,11 @@ function render() {
       const r = rate(c);
       html += `<td>${c.n ? `<span class="pct" style="background:${heat(r)}">${pct(r)}</span><span class="n">n=${c.n}</span>` : '<span class="n">no data</span>'}</td>`;
     }
-    html += `<td>${pct(g / n)}</td><td>${n.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>`;
+    html += `<td>${pct(gn ? g / gn : null)}</td><td>${n.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr>`;
   }
   const tot = ages.reduce((s, a) => s + all[a].n, 0);
-  html += `<tr><td><b>All launchpads</b></td>${ages.map((a) => `<td><b>${pct(rate(all[a]))}</b><span class="n">n=${all[a].n}</span></td>`).join('')}<td>${pct(study.rows.filter((r) => r.grad).length / (tot || 1))}</td><td>${tot.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr></tbody>`;
+  const known = study.rows.filter((r) => r.grad !== undefined);
+  html += `<tr><td><b>All launchpads</b></td>${ages.map((a) => `<td><b>${pct(rate(all[a]))}</b><span class="n">n=${all[a].n}</span></td>`).join('')}<td>${pct(known.length ? known.filter((r) => r.grad).length / known.length : null)}</td><td>${tot.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })}</td></tr></tbody>`;
   $('board').innerHTML = html;
 
   // Liquidity buckets for the 7-day cohort
@@ -187,7 +219,7 @@ function render() {
     const k = week.filter((r) => f(r.liq ?? 0)).length;
     const p = week.length ? k / week.length : 0;
     return `<div class="bucket"><span>${label}</span><div class="bar"><i style="width:${(p * 100).toFixed(1)}%;background:${col}"></i></div><b>${pct(p)}</b></div>`;
-  }).join('') + `<p class="hint">${week.length.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} tokens launched ${H} day ago. Liquidity summed over all of each token's pools.</p>`;
+  }).join('') + `<p class="hint">${week.length.toLocaleString('en-US', { dateStyle: 'medium', timeStyle: 'short' })} tokens, read ${H} day after launch. Liquidity summed over all of each token's pools.</p>`;
 
   // 30-day survivors
   const month = study.rows
@@ -195,8 +227,8 @@ function render() {
     .sort((a, b) => (b.liq ?? 0) - (a.liq ?? 0))
     .slice(0, 8);
   $('survivors').innerHTML = month.length
-    ? month.map((r) => `<li><a href="https://www.geckoterminal.com/solana/pools/${esc(r.pool)}" target="_blank" rel="noopener"><b>${esc(r.sym ?? r.name ?? short(r.t))}</b></a> <span class="meta">· ${esc(lpById[r.lp]?.name ?? r.lp)} · liquidity ${usd(r.liq)} · 24h vol ${usd(r.vol)}${r.fdv ? ` · FDV ${usd(r.fdv)}` : ''}</span></li>`).join('')
-    : '<li class="meta">No sampled token from 30 days ago clears these thresholds.</li>';
+    ? month.map((r) => `<li><a href="https://www.geckoterminal.com/solana/tokens/${esc(r.t)}" target="_blank" rel="noopener"><b>${esc(r.sym ?? r.name ?? short(r.t))}</b></a> <span class="meta">· ${esc(lpById[r.lp]?.name ?? r.lp)} · liquidity ${usd(r.liq)} · 24h vol ${usd(r.vol)}</span></li>`).join('')
+    : '<li class="meta">No tracked token has reached day 30 above these thresholds yet.</li>';
 }
 
 // ---------- tracked cohort ----------
@@ -248,9 +280,10 @@ function renderTracked(t) {
 
 // ---------- index amnesia ----------
 function renderAmnesia() {
-  const d = study.density;
-  if (!d) { $('amnesiaOut').innerHTML = ''; return; }
-  const ages = study.ages.filter((a) => a !== 1);
+  // A closed measurement: it needed CoinGecko's paid pool filter, so the last result is kept as is.
+  const d = archive?.density;
+  if (!d) { $('amnesiaOut').innerHTML = '<p class="hint">The archived measurement could not be loaded.</p>'; return; }
+  const ages = AGES.filter((a) => a !== 1);
   let html = `<div class="table-wrap"><table><thead><tr><th>Launchpad</th><th>day 1 (pools/hour listed)</th>${ages.map((a) => `<th>day ${a}</th>`).join('')}</tr></thead><tbody>`;
   for (const lp of study.launchpads) {
     const row = d[lp.id];
@@ -262,7 +295,7 @@ function renderAmnesia() {
       return `<td><span class="pct" style="background:${heat(r)}">${pct(Math.min(1, r))}</span></td>`;
     }).join('')}</tr>`;
   }
-  html += '</tbody></table></div><p class="hint">Percent = pools per hour still listed for that cohort ÷ pools per hour for yesterday\'s launches. A small number means most launches from that day are no longer listed at all.</p>';
+  html += '</tbody></table></div><p class="hint">Percent = pools per hour still listed for that cohort ÷ pools per hour for yesterday\'s launches. A small number means most launches from that day are no longer listed at all. Measured ' + new Date(archive.generated_at).toLocaleDateString('en-US', { dateStyle: 'medium' }) + ', not updated since.</p>';
   $('amnesiaOut').innerHTML = html;
 }
 
@@ -270,7 +303,7 @@ function renderAmnesia() {
 async function share() {
   const t = th();
   if (!headlineCache?.dead && headlineCache?.dead !== 0) return;
-  const text = `${pct(headlineCache.dead)} of Solana launchpad tokens are dead ${headlineCache.when} after launch (alive = ≥${usd(t.liq)} liquidity & ≥${usd(t.vol)} 24h volume). Live study, Powered by Coingecko API:`;
+  const text = `${pct(headlineCache.dead)} of Solana launchpad tokens are dead ${headlineCache.when} after launch (alive = ≥${usd(t.liq)} liquidity & ≥${usd(t.vol)} 24h volume). Live study, data from GeckoTerminal:`;
   const url = location.href;
   if (navigator.share) {
     try { await navigator.share({ title: 'Launchpad Survival', text, url }); return; } catch { /* fall through */ }
@@ -334,26 +367,17 @@ async function checkBag(owner) {
         const amt = Number(info.tokenAmount.uiAmount ?? 0);
         if (amt > 0) held.set(info.mint, (held.get(info.mint) ?? 0) + amt);
       }
-    } catch {
-      // Fallback: Coingecko's on-chain wallet balances.
-      const r = await fetch(`${API}/v3/onchain/wallets/${owner}/balances?networks=solana`);
-      if (!r.ok) throw new Error('balances unavailable');
-      const j = await r.json();
-      for (const b of j.data?.attributes?.balances ?? []) {
-        const amt = Number(b.balance ?? 0);
-        if (b.network === 'solana' && isAddr(b.address ?? '') && amt > 0) held.set(b.address, amt);
-      }
-    }
+    } catch { throw new Error('Solana RPC is busy'); }
     if (!held.size) { status.textContent = 'This wallet holds no SPL tokens.'; return; }
     // Big wallets: look at likely launchpad tokens (pump / bonk / BAGS / boop mints) first.
     const likely = (m) => Object.keys(SUFFIX).some((x) => m.endsWith(x));
     const mints = [...held.keys()].sort((a, b) => likely(b) - likely(a)).slice(0, 90);
-    status.textContent = `Found ${held.size} tokens. Looking them up on Coingecko…`;
+    status.textContent = `Found ${held.size} tokens. Looking them up on GeckoTerminal…`;
 
     const batches = [];
     for (let i = 0; i < mints.length; i += 30) batches.push(mints.slice(i, i + 30));
     const [multi, accounts] = await Promise.all([
-      Promise.all(batches.map((b) => fetch(`${API}/v3/onchain/networks/solana/tokens/multi/${b.join(',')}?include=top_pools`).then((r) => (r.ok ? r.json() : null)).catch(() => null))),
+      Promise.all(batches.map((b) => fetch(`${GT}/networks/solana/tokens/multi/${b.join(',')}?include=top_pools`).then((r) => (r.ok ? r.json() : null)).catch(() => null))),
       Promise.all(batches.map((b) => rpc('getMultipleAccounts', [b, { encoding: 'jsonParsed' }]).catch(() => null))),
     ]);
     const auth = new Map();
@@ -362,6 +386,7 @@ async function checkBag(owner) {
       if (info) auth.set(batches[bi][i], { mint: info.mintAuthority, freeze: info.freezeAuthority });
     }));
 
+    if (multi.every((m) => !m)) throw new Error('GeckoTerminal is rate-limiting this connection');
     const { cells, rate } = compute(th());
     const rows = [];
     for (const m of multi) {
@@ -396,7 +421,9 @@ async function checkBag(owner) {
       status.textContent = `None of the ${held.size} tokens in this wallet came from the tracked launchpads.`;
       return;
     }
-    status.textContent = `${rows.length} of ${held.size} tokens in this wallet came from a tracked launchpad.`;
+    const missed = multi.filter((m) => !m).length * 30;
+    status.textContent = `${rows.length} of ${held.size} tokens in this wallet came from a tracked launchpad.` +
+      (missed ? ` Up to ${missed} tokens could not be looked up; try again in a minute.` : '');
     out.innerHTML = `<div class="bag-row"><span class="head">Token</span><span class="head">Launchpad · age</span><span class="head">How tokens like it fared</span><span class="head">On-chain</span></div>` +
       rows.map((r) => {
         const au = r.auth;
@@ -423,11 +450,10 @@ async function boot() {
   $('check').addEventListener('click', () => checkBag($('addr').value.trim()));
   $('addr').addEventListener('keydown', (e) => e.key === 'Enter' && checkBag($('addr').value.trim()));
   try {
-    const cohortP = fetch(`${COHORT_URL}?t=${Math.floor(Date.now() / 3e5)}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
-    const r = await fetch(`${API}/study`);
-    if (!r.ok) throw new Error(`HTTP ${r.status}`);
-    study = await r.json();
-    cohort = await cohortP;
+    const load = (url) => fetch(url).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+    [cohort, archive] = await Promise.all([load(`${COHORT_URL}?t=${Math.floor(Date.now() / 3e5)}`), load('amnesia.json')]);
+    if (!cohort) throw new Error('tracker log unavailable');
+    study = buildStudy(cohort);
     lpById = Object.fromEntries(study.launchpads.map((l) => [l.id, l]));
     render();
   } catch (e) {
