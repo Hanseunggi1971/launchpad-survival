@@ -1,6 +1,7 @@
 name: Cohort tracker
+# Keyless: the tracker reads GeckoTerminal's public API directly.
 # GitHub's schedule can skip runs on new repositories, so each run keeps going for ~5.5 hours,
-# recording once an hour. A new scheduled run waits for the previous one (concurrency group).
+# one tracker pass (~50 minutes) per hour. A new scheduled run waits for the previous one (concurrency group).
 on:
   schedule:
     - cron: '17 */4 * * *'
@@ -26,11 +27,12 @@ jobs:
         run: |
           git config user.name "cohort-bot"
           git config user.email "cohort-bot@users.noreply.github.com"
+          SECONDS=0
           for i in 1 2 3 4 5 6; do
             git pull -q --rebase origin data || true
             node ../main/scripts/cohort.mjs cohort.json || true
             git add cohort.json
             git diff --cached --quiet || git commit -qm "cohort update $(date -u +%FT%TZ)"
             git push -q origin HEAD:data || (git pull -q --rebase origin data && git push -q origin HEAD:data) || true
-            if [ "$i" -lt 6 ]; then sleep 3300; fi
+            if [ "$i" -lt 6 ]; then left=$((i * 3300 - SECONDS)); if [ "$left" -gt 0 ]; then sleep "$left"; fi; fi
           done

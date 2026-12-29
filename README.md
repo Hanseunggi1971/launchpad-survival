@@ -21,63 +21,57 @@ Every day, tens of thousands of tokens launch on Solana launchpads (pump.fun, Le
 ## What it does
 
 - **Headline number.** What share of launches are dead a day after launch, with the best and worst launchpad. One click shares it (with your thresholds in the link).
-- **Tracked cohort (no survivorship bias).** Every hour a GitHub Action records a sample of brand-new launches from each launchpad and re-checks each token at 6h, 24h, 48h, 72h, 96h and 120h. A token that disappears is counted as dead. The log is public in the [`data` branch](https://github.com/Hanseunggi1971/launchpad-survival/commits/data).
-- **Snapshot, 1 to 30 days back.** Up to 80 tokens per launchpad per cohort (1, 3, 7, 14, 30 days), sampled across the whole launch day, with today's liquidity, volume and whether the token graduated off its launchpad.
-- **Index amnesia.** For each cohort, how many launch pools per hour are still listed compared with yesterday's. Example from the first run: pump.fun lists about 1,500 launch pools per hour for yesterday's launches, but under 1% of that rate for launches from 30 days ago.
+- **Tracked cohort (no survivorship bias).** A GitHub Action records a sample of brand-new launches from each launchpad every hour and re-checks each token at 6h, on days 1 to 5, and on days 7, 14 and 30. A token that disappears is counted as dead. The log is public in the [`data` branch](https://github.com/Hanseunggi1971/launchpad-survival/commits/data).
+- **Snapshot, 1 to 30 days after launch.** The most recent readings at each age, with liquidity, volume and whether the token graduated off its launchpad.
+- **Index amnesia (closed, December 2026).** How many launch pools per hour CoinGecko's index still listed for each cohort. It needed a paid pool filter, so the page shows the last measurement (`public/amnesia.json`) with its date.
 - **You choose what "alive" means.** Minimum liquidity and 24h volume. Every number is recomputed in the browser.
 - **Check my bag.** Connect Phantom (read-only) or paste any wallet. For each launchpad token held, it shows its launchpad, its age, how tokens like it have fared, and its on-chain mint and freeze authority.
 
-## How Coingecko API is used
+## Where the data comes from
 
-All calls go to the Coingecko on-chain (GeckoTerminal) API with a paid key that lives only in the server environment (`COINGECKO_API_KEY` on Vercel). The browser never sees it.
+[GeckoTerminal's public API](https://api.geckoterminal.com/docs), which needs no key. During the hackathon the site used CoinGecko's paid on-chain API; that key expired on December 31, 2026.
 
 | Endpoint | Used for |
 | --- | --- |
-| `GET /onchain/pools/megafilter` (`networks=solana`, `dexes=<launchpad>`, `pool_created_hour_min/max`, `sort=pool_created_at_desc`) | Sampling launches by launchpad and age, measuring listing density (index amnesia), and finding the newest launches for the tracker |
-| `GET /onchain/wallets/{address}/balances?networks=solana` | Fallback for wallet holdings in "Check my bag" |
-| `GET /onchain/networks/solana/tokens/multi/{addresses}?include=top_pools` | Where each token stands today across all of its pools: total liquidity, 24h volume, FDV, and which DEXes it trades on (graduation) |
+| `GET /networks/solana/new_pools` (pages 1-10) | Finding brand-new launches (tracker) |
+| `GET /networks/solana/tokens/multi/{addresses}?include=top_pools` | Liquidity, 24h volume and graduation, 30 tokens per call (tracker, and "Check my bag" from the visitor's browser) |
 
-- `api/study.js` builds the snapshot. It makes about 220 calls, takes about 5 seconds, and is cached on Vercel's CDN for 3 hours, so every visitor shares one computation.
-- `api/births.js` returns the newest launches for the tracker. It is cached for 15 minutes.
-- `api/cg.js` is a read-only proxy allowing only the token and wallet-balance lookups the page needs.
+The documented keyless limit is about 5 calls a minute per IP and varies with load, so the tracker spaces its calls 12.5 seconds apart, makes about 100 an hour at most, and backs off on HTTP 429. A failed call is retried at the next pass and never counted as a death. CoinGecko describes the keyless API as meant for prototypes and open-source use, not production, so it can be limited further without notice.
 
 ## How Solana is used
 
 - The data itself is Solana on-chain data: launch pools on eight Solana launchpads, their liquidity, trades and graduation to other Solana DEXes.
 - **Wallet.** "Check my bag" connects to Phantom (read-only, nothing is signed) or takes any address. On mobile without Phantom it opens the page inside Phantom's browser.
-- **Solana RPC.** `getTokenAccountsByOwner` (SPL Token and Token-2022) reads holdings, and `getMultipleAccounts` reads each mint's mint authority and freeze authority directly from chain. Public RPCs refuse these calls from browsers, so `api/rpc.js` relays just those two read methods. If RPC is unavailable, holdings fall back to Coingecko's on-chain wallet balances endpoint.
+- **Solana RPC.** `getTokenAccountsByOwner` (SPL Token and Token-2022) reads holdings, and `getMultipleAccounts` reads each mint's mint authority and freeze authority directly from chain. Public RPCs refuse these calls from browsers, so `api/rpc.js` relays just those two read methods.
 
 ## Run it yourself
 
-You need Node 20+ and a Coingecko API key with on-chain megafilter access (Analyst plan or higher).
+You need Node 20+. No API key is needed.
 
 ```bash
 git clone https://github.com/Hanseunggi1971/launchpad-survival
 cd launchpad-survival
-cp .env.example .env          # put your key in COINGECKO_API_KEY
 npm i -g vercel
 vercel dev                     # http://localhost:3000
 ```
 
-Deploy: import the repo on Vercel (framework preset "Other"), add `COINGECKO_API_KEY` as an environment variable, deploy. To run your own tracker, point `SITE` in `.github/workflows/cohort.yml` at your deployment and create an empty `data` branch containing `cohort.json` = `{"tokens":{}}`.
+Deploy: import the repo on Vercel (framework preset "Other") and deploy. To run your own tracker, point `COHORT_URL` in `public/app.js` at your repository and create a `data` branch containing `cohort.json` = `{"tokens":{}}`.
 
 Project layout:
 
 ```
 public/            static site (index.html, app.js, style.css), Chart.js from jsDelivr
-api/study.js       snapshot study (server, cached)
-api/births.js      newest launches for the tracker
-api/cg.js          read-only Coingecko proxy for the wallet check
 api/rpc.js         read-only Solana RPC relay (two methods)
-lib/               Coingecko client and study logic
+api/risk*.js       token risk check API
+lib/               GeckoTerminal client and risk engine for that API
 scripts/cohort.mjs hourly tracker, run by .github/workflows/cohort.yml
 ```
 
 ## Method and caveats
 
-- The snapshot samples each launch day in four 6-hour slices (the newest 20 launch pools in each), so the sample covers the whole day. Each cell shows its `n`.
-- Different snapshot cohorts are different tokens. The tracked cohort is the one that follows the same tokens over time.
-- Older snapshot cohorts only contain tokens the index still lists, so they overstate survival. That is why the headline uses day 1 (or the tracked cohort once it is large enough), and why index amnesia is shown next to it.
+- The tracker sees only part of each hour (the newest pools at six moments), so small launchpads can have few tokens. Each cell shows its `n`.
+- Until the end of December 2026 launches were picked 1-2 hours after birth with CoinGecko's paid pool filter. Since then they are picked within minutes of birth, so the two periods are not perfectly comparable.
+- Graduation is recorded only for readings made after the switch.
 - "Graduated" means the token now trades in a pool on a DEX other than the launchpad it was born on.
 - This is a sample, not a census. Nothing here is financial advice.
 
@@ -87,4 +81,4 @@ Everything in this repository was written during the Long Tail hackathon (Decemb
 
 ---
 
-Powered by Coingecko API — https://www.coingecko.com/en/api/
+Powered by GeckoTerminal — https://www.geckoterminal.com/
