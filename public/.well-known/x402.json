@@ -1,0 +1,11 @@
+{
+  "version": 1,
+  "x402Version": 2,
+  "kind": "resource-server",
+  "name": "Ebada Token Risk Check",
+  "description": "Pay-per-call Solana token risk check for AI agents. $0.01 USDC on Solana per report.",
+  "resources": [
+    "https://launchpad-survival-bay.vercel.app/api/risk"
+  ],
+  "instructions": "GET /api/risk?mint=<Solana token mint address> returns the full report after payment. The current price and payment address are in the 402 response. Free verdict and score only: GET /api/risk-preview?mint=<Solana token mint address>."
+}

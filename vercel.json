@@ -8,6 +8,19 @@
     {
       "source": "/api/v3/:path*",
       "destination": "/api/cg?path=:path*"
+    },
+    {
+      "source": "/.well-known/x402",
+      "destination": "/.well-known/x402.json"
+    }
+  ],
+  "headers": [
+    {
+      "source": "/.well-known/x402",
+      "headers": [
+        { "key": "Access-Control-Allow-Origin", "value": "*" },
+        { "key": "Cache-Control", "value": "public, max-age=3600" }
+      ]
     }
   ],
   "git": {

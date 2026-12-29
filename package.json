@@ -2,6 +2,9 @@
   "name": "launchpad-survival",
   "private": true,
   "type": "module",
+  "scripts": {
+    "test": "node --test test/*.test.mjs"
+  },
   "dependencies": {
     "express": "^4.21.2",
     "@x402/express": "2.35.0",
