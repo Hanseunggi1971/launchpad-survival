@@ -8,6 +8,7 @@ import { HTTPFacilitatorClient } from '@x402/core/server';
 import { declareDiscoveryExtension } from '@x402/extensions/bazaar';
 import { tokenBundle } from '../lib/gt.js';
 import { assess } from '../lib/risk.js';
+import { memo } from '../lib/cache.js';
 
 const SOLANA = 'solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp';
 const PAY_TO = process.env.PAY_TO ?? 'FzF87Q6vGZDvY4fupQsF3Py6H2n2MSbt1iGZrb3QKxNB';
@@ -21,7 +22,16 @@ const EXAMPLE = {
   facts: { symbol: 'SOL', liquidity_usd: 12300000, oldest_pool_age_hours: 9000, launch_dex: 'raydium' },
 };
 
+// Reports are reused for a minute. Only the handler below reads this, and it runs after payment is verified.
+// Never move this to a CDN or shared HTTP cache: that would hand the paid report to callers who did not pay.
+const report = memo(async (mint) => {
+  const b = await tokenBundle(mint);
+  return b && { mint, ...assess(b), source: 'GeckoTerminal on-chain data', checked_at: new Date().toISOString() };
+}, { ttlMs: 60_000 });
+
 const app = express();
+// Vercel ends TLS in front of the function; trust x-forwarded-proto so the 402 resource url is https.
+app.set('trust proxy', true);
 app.use(
   paymentMiddleware(
     {
@@ -50,10 +60,10 @@ app.get('/api/risk', async (req, res) => {
   const mint = String(req.query.mint ?? '');
   if (!isMint(mint)) return res.status(400).json({ error: 'Pass ?mint=<Solana token mint address>' });
   try {
-    const b = await tokenBundle(mint);
-    if (!b) return res.status(404).json({ mint, error: 'Token not found on Solana DEXes' });
+    const r = await report(mint);
+    if (!r) return res.status(404).json({ mint, error: 'Token not found on Solana DEXes' });
     res.setHeader('cache-control', 'no-store');
-    return res.json({ mint, ...assess(b), source: 'GeckoTerminal on-chain data', checked_at: new Date().toISOString() });
+    return res.json(r);
   } catch (e) {
     return res.status(502).json({ error: String(e.message ?? e) });
   }
