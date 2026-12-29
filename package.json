@@ -1,1 +1,12 @@
-{ "name": "launchpad-survival", "private": true, "type": "module" }
+{
+  "name": "launchpad-survival",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "express": "^4.21.2",
+    "@x402/express": "2.35.0",
+    "@x402/core": "2.35.0",
+    "@x402/svm": "2.35.0",
+    "@x402/extensions": "2.35.0"
+  }
+}
